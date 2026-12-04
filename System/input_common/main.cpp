@@ -1,6 +1,6 @@
 // Copyright 2017-2026 Citra Emulator Project / Azahar Emulator Project
-// Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Licensed under GPLv3 or any later version
+// Refer to the LICENSE.txt file included.
 
 #include <iostream>
 #include <memory>
@@ -208,10 +208,12 @@ std::string GenerateAnalogParamFromKeys(int key_up, int key_down, int key_left, 
 Common::ParamPackage GetControllerButtonBinds(const Common::ParamPackage& params, int button) {
     const auto native_button{static_cast<Settings::NativeButton::Values>(button)};
     const auto engine{params.Get("engine", "")};
+#if (defined(HAVE_SDL2) || defined(HAVE_SDL3))
     if (engine == "sdl") {
         return dynamic_cast<SDL::SDLState*>(sdl.get())->GetSDLControllerButtonBind(params,
                                                                                    native_button);
     }
+#endif
 #ifdef ENABLE_GCADAPTER
     if (engine == "gcpad") {
         return gcbuttons->GetGcTo3DSMappedButton(params.Get("port", 0), native_button);
@@ -223,10 +225,12 @@ Common::ParamPackage GetControllerButtonBinds(const Common::ParamPackage& params
 Common::ParamPackage GetControllerAnalogBinds(const Common::ParamPackage& params, int analog) {
     const auto native_analog{static_cast<Settings::NativeAnalog::Values>(analog)};
     const auto engine{params.Get("engine", "")};
+#if (defined(HAVE_SDL2) || defined(HAVE_SDL3))
     if (engine == "sdl") {
         return dynamic_cast<SDL::SDLState*>(sdl.get())->GetSDLControllerAnalogBindByGUID(
             params.Get("guid", "0"), params.Get("port", 0), native_analog);
     }
+#endif
 #ifdef ENABLE_GCADAPTER
     if (engine == "gcpad") {
         return gcanalog->GetGcTo3DSMappedAnalog(params.Get("port", 0), native_analog);
@@ -242,12 +246,22 @@ void ReloadInputDevices() {
     udp->ReloadUDPClient();
 }
 
+BatteryState GetSystemBatteryState() {
+#if (defined(HAVE_SDL2) || defined(HAVE_SDL3))
+    BatteryState new_state{};
+    sdl->GetSystemBatteryState(new_state.percentage, new_state.charging);
+    return new_state;
+#else
+    return BatteryState{};
+#endif
+}
+
 namespace Polling {
 
 std::vector<std::unique_ptr<DevicePoller>> GetPollers(DeviceType type) {
     std::vector<std::unique_ptr<DevicePoller>> pollers;
 
-#if defined(HAVE_SDL2) || defined(HAVE_SDL3)
+#if (defined(HAVE_SDL2) || defined(HAVE_SDL3))
     pollers = sdl->GetPollers(type);
 #endif
 #ifdef ENABLE_GCADAPTER

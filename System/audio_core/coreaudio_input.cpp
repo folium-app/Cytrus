@@ -35,13 +35,8 @@ CoreAudioInput::~CoreAudioInput() {
     StopSampling();
 }
 
-static void InputCallback(
-    void* user_data,
-    AudioQueueRef queue,
-    AudioQueueBufferRef buffer,
-    const AudioTimeStamp*,
-    UInt32,
-    const AudioStreamPacketDescription*) {
+static void InputCallback(void* user_data, AudioQueueRef queue, AudioQueueBufferRef buffer,
+                          const AudioTimeStamp*, UInt32, const AudioStreamPacketDescription*) {
     if (buffer->mAudioDataByteSize == 0) {
         AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
         return;
@@ -53,11 +48,8 @@ static void InputCallback(
         std::lock_guard lock(impl->mutex);
 
         auto* begin = static_cast<u8*>(buffer->mAudioData);
-        impl->captured.insert(
-            impl->captured.end(),
-            begin,
-            begin + buffer->mAudioDataByteSize);
-        
+        impl->captured.insert(impl->captured.end(), begin, begin + buffer->mAudioDataByteSize);
+
         constexpr size_t MaxBufferedBytes = 65536;
 
         while (impl->captured.size() > MaxBufferedBytes)
@@ -89,42 +81,27 @@ void CoreAudioInput::StartSampling(const InputParameters& params) {
     if (params.sample_size == 16)
         impl->format.mFormatFlags |= kLinearPCMFormatFlagIsSignedInteger;
 
-    auto status = AudioQueueNewInput(
-        &impl->format,
-        InputCallback,
-        impl.get(),
-        nullptr,
-        nullptr,
-        0,
-        &impl->queue);
+    auto status = AudioQueueNewInput(&impl->format, InputCallback, impl.get(), nullptr, nullptr, 0,
+                                     &impl->queue);
 
     if (status != noErr) {
         LOG_CRITICAL(Audio, "AudioQueueNewInput failed: {}", status);
         return;
     }
-    
+
     UInt32 size = sizeof(impl->format);
 
-    AudioQueueGetProperty(
-        impl->queue,
-        kAudioQueueProperty_StreamDescription,
-        &impl->format,
-        &size);
+    AudioQueueGetProperty(impl->queue, kAudioQueueProperty_StreamDescription, &impl->format, &size);
 
-    LOG_INFO(Audio,
-             "{} Hz {} bits",
-             impl->format.mSampleRate,
-             impl->format.mBitsPerChannel);
+    LOG_INFO(Audio, "{} Hz {} bits", impl->format.mSampleRate, impl->format.mBitsPerChannel);
 
     constexpr int BufferCount = 3;
 
     for (int i = 0; i < BufferCount; i++) {
         AudioQueueBufferRef buffer;
 
-        OSStatus status = AudioQueueAllocateBuffer(
-            impl->queue,
-            static_cast<UInt32>(params.buffer_size),
-            &buffer);
+        OSStatus status =
+            AudioQueueAllocateBuffer(impl->queue, static_cast<UInt32>(params.buffer_size), &buffer);
 
         if (status != noErr) {
             LOG_CRITICAL(Audio, "AudioQueueAllocateBuffer failed: {}", status);
@@ -134,11 +111,7 @@ void CoreAudioInput::StartSampling(const InputParameters& params) {
 
         buffer->mAudioDataByteSize = static_cast<UInt32>(params.buffer_size);
 
-        status = AudioQueueEnqueueBuffer(
-            impl->queue,
-            buffer,
-            0,
-            nullptr);
+        status = AudioQueueEnqueueBuffer(impl->queue, buffer, 0, nullptr);
 
         if (status != noErr) {
             LOG_CRITICAL(Audio, "AudioQueueEnqueueBuffer failed: {}", status);
@@ -192,28 +165,21 @@ Samples CoreAudioInput::Read() {
 
     size_t available = impl->captured.size();
 
-    size_t wanted = std::min(
-        available,
-        static_cast<size_t>(parameters.buffer_size));
+    size_t wanted = std::min(available, static_cast<size_t>(parameters.buffer_size));
 
     wanted -= wanted % impl->sample_size_in_bytes;
 
     Samples samples(wanted);
 
-    std::copy_n(
-        impl->captured.begin(),
-        wanted,
-        samples.begin());
+    std::copy_n(impl->captured.begin(), wanted, samples.begin());
 
-    impl->captured.erase(
-        impl->captured.begin(),
-        impl->captured.begin() + wanted);
+    impl->captured.erase(impl->captured.begin(), impl->captured.begin() + wanted);
 
     return samples;
 }
 
 std::vector<std::string> ListCoreAudioInputDevices() {
-    return { "Default" };
+    return {"Default"};
 }
 
 } // namespace AudioCore

@@ -1,6 +1,6 @@
 // Copyright 2022 Citra Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 #pragma once
 
@@ -9,9 +9,9 @@
 namespace HostShaders {
 
 constexpr std::string_view XBRZ_FREESCALE_FRAG = {
-"// Copyright 2023 Citra Emulator Project\n"
+"// Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project\n"
 "// Licensed under GPLv2 or any later version\n"
-"// Refer to the license.txt file included.\n"
+"// Refer to the misc/licenses/gplv2.txt file included.\n"
 "\n"
 "//? #version 430 core\n"
 "precision mediump float;\n"
@@ -22,8 +22,8 @@ constexpr std::string_view XBRZ_FREESCALE_FRAG = {
 "layout(binding = 0) uniform sampler2D tex;\n"
 "\n"
 "#ifdef VULKAN\n"
-"layout(push_constant, std140) uniform XbrzInfo {\n"
-"    float scale;\n"
+"layout(push_constant) uniform PushConstants {\n"
+"    layout(offset = 16) float scale;\n"
 "};\n"
 "#else\n"
 "layout(location = 2) uniform float scale;\n"

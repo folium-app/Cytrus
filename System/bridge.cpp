@@ -16,6 +16,7 @@
 #include "core/hle/service/am/am.h"
 #include "core/loader/loader.h"
 #include "core/loader/smdh.h"
+#include "input_common/main.h"
 #include "network/network.h"
 
 #include <codecvt>
@@ -43,7 +44,7 @@ namespace {
         
         std::vector<uint8_t> smdh = [program_id, &loader]() -> std::vector<u8> {
             std::vector<uint8_t> original_smdh;
-            loader->ReadIcon(original_smdh);
+            loader->ReadIcon(original_smdh, false);
             
             if (program_id < 0x00040000'00000000 || program_id > 0x00040000'FFFFFFFF)
                 return original_smdh;
@@ -59,7 +60,7 @@ namespace {
                 return original_smdh;
             
             std::vector<uint8_t> update_smdh;
-            update_loader->ReadIcon(update_smdh);
+            update_loader->ReadIcon(update_smdh, true);
             return update_smdh;
         }();
         
@@ -246,6 +247,7 @@ void cytrus::insert_disc(std::string path) {
     Camera::RegisterFactory("av_rear_left", std::move(leftRearCamera));
     Camera::RegisterFactory("av_rear_right", std::move(rightRearCamera));
     
+    InputCommon::Init();
     InputManager::Init();
     Network::Init();
     
@@ -292,6 +294,7 @@ void cytrus::stop(void) {
     system.RequestShutdown();
     system.Shutdown();
     
+    InputCommon::Shutdown();
     InputManager::Shutdown();
     Network::Shutdown();
 }

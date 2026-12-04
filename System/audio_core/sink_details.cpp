@@ -1,6 +1,6 @@
 // Copyright 2016-2026 Citra Emulator Project / Azahar Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 #include <algorithm>
 #include <memory>
@@ -14,6 +14,9 @@
 #ifdef HAVE_SDL3
 #include "audio_core/sdl3_sink.h"
 #endif
+#ifdef HAVE_COREAUDIO
+#include "audio_core/coreaudio_sink.h"
+#endif
 #ifdef HAVE_LIBRETRO
 #include "audio_core/libretro_sink.h"
 #endif
@@ -23,15 +26,19 @@
 #ifdef HAVE_OPENAL
 #include "audio_core/openal_sink.h"
 #endif
-#ifdef HAVE_COREAUDIO
-#include "audio_core/coreaudio_sink.h"
-#endif
 #include "common/logging/log.h"
 
 namespace AudioCore {
 namespace {
 // sink_details is ordered in terms of desirability, with the best choice at the top.
 constexpr std::array sink_details = {
+#ifdef HAVE_COREAUDIO
+    SinkDetails{SinkType::CoreAudio, "CoreAudio",
+                [](std::string_view device_id) -> std::unique_ptr<Sink> {
+                    return std::make_unique<CoreAudioSink>(std::string(device_id));
+                },
+                &ListCoreAudioSinkDevices},
+#endif
 #ifdef HAVE_LIBRETRO
     SinkDetails{SinkType::LibRetro, "libretro",
                 [](std::string_view device_id) -> std::unique_ptr<Sink> {
@@ -66,13 +73,6 @@ constexpr std::array sink_details = {
                     return std::make_unique<SDL3Sink>(std::string(device_id));
                 },
                 &ListSDL3SinkDevices},
-#endif
-#ifdef HAVE_COREAUDIO
-    SinkDetails{SinkType::CoreAudio, "CoreAudio",
-                [](std::string_view device_id) -> std::unique_ptr<Sink> {
-                    return std::make_unique<CoreAudioSink>(std::string(device_id));
-                },
-                &ListCoreAudioSinkDevices},
 #endif
     SinkDetails{SinkType::Null, "None",
                 [](std::string_view device_id) -> std::unique_ptr<Sink> {

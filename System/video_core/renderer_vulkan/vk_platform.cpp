@@ -1,6 +1,6 @@
 // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 // Include the vulkan platform specific header
 #if defined(ANDROID)
@@ -106,7 +106,7 @@ std::shared_ptr<Common::DynamicLibrary> OpenLibrary(
 #endif
     auto library = std::make_shared<Common::DynamicLibrary>();
 #ifdef __APPLE__
-#if defined(FOR_CYTRUS) && TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && defined(CYTRUS)
     const std::string filename = "@rpath/MoltenVK.framework/MoltenVK";
 #else
     const std::string filename = Common::DynamicLibrary::GetLibraryName("vulkan");

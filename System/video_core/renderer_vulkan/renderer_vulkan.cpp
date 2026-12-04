@@ -1,6 +1,6 @@
 // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project
-// Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Licensed under GPLv3 or any later version
+// Refer to the LICENSE.txt file included.
 
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -97,8 +97,7 @@ static bool IsLowRefreshRate() {
     SDL_GetCurrentDisplayMode(0, &cur_display_mode); // TODO: Multimonitor handling. -OS
     const auto cur_refresh_rate = cur_display_mode.refresh_rate;
 #endif
-
-#endif // ENABLE_SDL2
+#endif // ENABLE_SDL2 || defined(ENABLE_SDL3)
 
     if (cur_refresh_rate < SCREEN_REFRESH_RATE) {
         LOG_WARNING(Render_Vulkan,
@@ -110,8 +109,7 @@ static bool IsLowRefreshRate() {
         LOG_INFO(Render_Vulkan, "Refresh rate is above emulated 3DS screen: {}hz. Good.",
                  cur_refresh_rate);
     }
-#endif // (defined(__APPLE__) || defined(ENABLE_SDL2) || defined(ENABLE_SDL3)) &&
-       // !defined(HAVE_LIBRETRO)
+#endif // (defined(__APPLE__) || defined(ENABLE_SDL2) || defined(ENABLE_SDL3)) && !defined(HAVE_LIBRETRO)
 
     // We have no available method of checking refresh rate. Just assume that everything is fine :)
     return false;
@@ -1185,13 +1183,21 @@ void RendererVulkan::SwapBuffers() {
         secondary_window->PollEvents();
     }
 #endif
+    // Submit the work of a skipped frame without waiting for the GPU.
     if (!screenRendered) {
-        scheduler.Finish();
+        scheduler.Flush();
     }
 
     system.perf_stats->EndSwap();
     rasterizer.TickFrame();
     EndFrame();
+}
+
+void RendererVulkan::LimitFramesAheadOfGpu() {
+    if (previous_game_frame_tick != 0) {
+        scheduler.Wait(previous_game_frame_tick);
+    }
+    previous_game_frame_tick = scheduler.CurrentTick() - 1;
 }
 
 void RendererVulkan::RenderScreenshot() {
@@ -1402,7 +1408,7 @@ bool RendererVulkan::TryRenderScreenshotWithHostMemory() {
                 .handleType = vk::ExternalMemoryHandleTypeFlagBits::eHostAllocationEXT,
                 .pHostPointer = aligned_pointer,
             },
-    };
+        };
 
     // Import host memory
     const vk::UniqueDeviceMemory imported_memory =
@@ -1418,7 +1424,7 @@ bool RendererVulkan::TryRenderScreenshotWithHostMemory() {
             vk::ExternalMemoryBufferCreateInfo{
                 .handleTypes = vk::ExternalMemoryHandleTypeFlagBits::eHostAllocationEXT,
             },
-    };
+        };
 
     // Bind imported memory to buffer
     const vk::UniqueBuffer imported_buffer = device.createBufferUnique(buffer_info.get());

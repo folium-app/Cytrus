@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "common/dynamic_library/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "core/frontend/emu_window.h"
 
 #import <Metal.hpp>

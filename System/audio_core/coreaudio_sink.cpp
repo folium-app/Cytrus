@@ -33,17 +33,19 @@ CoreAudioSink::CoreAudioSink(std::string device_name) {
 
     AudioStreamBasicDescription format_desc;
     FillOutASBDForLPCM(format_desc, (Float64)native_sample_rate, 2, 16, 16, false, false);
-    err = AudioUnitSetProperty(audio_unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format_desc, sizeof format_desc);
+    err = AudioUnitSetProperty(audio_unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,
+                               0, &format_desc, sizeof format_desc);
     if (err != noErr) {
         LOG_CRITICAL(Audio_Sink, "Failed to set input property");
         return;
     }
 
-    AURenderCallbackStruct callback {
+    AURenderCallbackStruct callback{
         .inputProc = NativeCallback,
         .inputProcRefCon = this,
     };
-    err = AudioUnitSetProperty(audio_unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof callback);
+    err = AudioUnitSetProperty(audio_unit, kAudioUnitProperty_SetRenderCallback,
+                               kAudioUnitScope_Input, 0, &callback, sizeof callback);
     if (err != noErr) {
         LOG_CRITICAL(Audio_Sink, "Failed to set render callback");
         return;
@@ -81,11 +83,14 @@ void CoreAudioSink::SetCallback(std::function<void(s16*, std::size_t)> cb) {
     this->cb = cb;
 }
 
-OSStatus CoreAudioSink::NativeCallback(void* ref_con, AudioUnitRenderActionFlags* action_flags, const AudioTimeStamp* timestamp, UInt32 bus_number, UInt32 number_frames, AudioBufferList* data) {
-    CoreAudioSink* cas = (CoreAudioSink*) ref_con;
-    if (cas->cb == nullptr) return noErr; // TODO: better error handling
+OSStatus CoreAudioSink::NativeCallback(void* ref_con, AudioUnitRenderActionFlags* action_flags,
+                                       const AudioTimeStamp* timestamp, UInt32 bus_number,
+                                       UInt32 number_frames, AudioBufferList* data) {
+    CoreAudioSink* cas = (CoreAudioSink*)ref_con;
+    if (cas->cb == nullptr)
+        return noErr; // TODO: better error handling
 
-    for (UInt32 i=0; i < data->mNumberBuffers; i++) {
+    for (UInt32 i = 0; i < data->mNumberBuffers; i++) {
         const AudioBuffer buffer = data->mBuffers[i];
         cas->cb(reinterpret_cast<s16*>(buffer.mData), buffer.mDataByteSize / 4);
     }
@@ -96,7 +101,8 @@ OSStatus CoreAudioSink::NativeCallback(void* ref_con, AudioUnitRenderActionFlags
 unsigned int CoreAudioSink::GetNativeSampleRate() const {
     unsigned int sr = native_sample_rate;
     UInt32 sr_size;
-    AudioUnitGetProperty(audio_unit, kAudioUnitProperty_SampleRate, kAudioUnitScope_Input, 0, &sr, &sr_size);
+    AudioUnitGetProperty(audio_unit, kAudioUnitProperty_SampleRate, kAudioUnitScope_Input, 0, &sr,
+                         &sr_size);
     return sr; // TODO: this is stub
 }
 

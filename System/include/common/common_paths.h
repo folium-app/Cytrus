@@ -1,10 +1,10 @@
 // Copyright 2014-2025 Citra Emulator Project / Azahar Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 // Copyright 2013 Dolphin Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 #pragma once
 
@@ -29,7 +29,7 @@
 #elif defined(__APPLE__)
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
-#if defined(FOR_CYTRUS)
+#if defined(CYTRUS)
 #define EMU_APPLE_DATA_DIR "Documents" DIR_SEP "Cytrus"
 #else
 #define EMU_APPLE_DATA_DIR "Documents" DIR_SEP "Azahar"
@@ -62,7 +62,7 @@
 #define CACHE_DIR "cache"
 #define SDMC_DIR "sdmc"
 #define NAND_DIR "nand"
-#define SYSDATA_DIR "system_data"
+#define SYSDATA_DIR "sysdata"
 #define LOG_DIR "log"
 #define CHEATS_DIR "cheats"
 #define DLL_DIR "external_dlls"
@@ -70,12 +70,12 @@
 #define DUMP_DIR "dump"
 #define LOAD_DIR "load"
 #define SHADER_DIR "shaders"
-#define STATES_DIR "save_states"
+#define STATES_DIR "states"
 #define ICONS_DIR "icons"
 
 // Filenames
 // Files in the directory returned by GetUserPath(UserPath::LogDir)
-#define LOG_FILE "cytrus_log.txt"
+#define LOG_FILE "azahar_log.txt"
 
 // Files in the directory returned by GetUserPath(UserPath::ConfigDir)
 #define EMU_CONFIG "emu.ini"

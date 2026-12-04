@@ -1,6 +1,6 @@
 // Copyright 2022 Citra Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 #pragma once
 
@@ -11,7 +11,7 @@ namespace HostShaders {
 constexpr std::string_view VULKAN_CURSOR_VERT = {
 "// Copyright 2026 Citra Emulator Project / Azahar Emulator Project\n"
 "// Licensed under GPLv2 or any later version\n"
-"// Refer to the license.txt file included.\n"
+"// Refer to the misc/licenses/gplv2.txt file included.\n"
 "\n"
 "#version 450 core\n"
 "#extension GL_ARB_separate_shader_objects : enable\n"

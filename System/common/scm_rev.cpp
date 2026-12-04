@@ -1,17 +1,18 @@
-// Copyright 2014 Citra Emulator Project
+// Copyright 2014-2026 Citra Emulator Project / Azahar Emulator Project
 // Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Refer to the misc/licenses/gplv2.txt file included.
 
 #include "common/scm_rev.h"
 
-#define GIT_REV      "76eb197f2e50c6a2e90d16d4d05cc900d739e9ef"
+#define GIT_REV      "52005cf1f0f7fcc5d035b49ac288158daec33ea8"
 #define GIT_BRANCH   "master"
-#define GIT_DESC     "76eb197f2"
+#define GIT_DESC     "52005cf1f"
 #define BUILD_NAME   ""
-#define BUILD_DATE   "2026-07-11T22:16:12Z"
+#define BUILD_DATE   "2026-12-04T06:00:42Z"
 #define BUILD_VERSION "0"
-#define BUILD_FULLNAME "76eb197"
-#define SHADER_CACHE_VERSION "720eadb59b33db946a74f3ad8bc11bec"
+#define BUILD_FULLNAME "52005cf"
+#define BUILD_VARIANT ""
+#define SHADER_CACHE_VERSION "bbd87029f492b544ec15b159f8139e60"
 
 namespace Common {
 
@@ -22,6 +23,7 @@ const char g_build_name[]   = BUILD_NAME;
 const char g_build_date[]   = BUILD_DATE;
 const char g_build_fullname[] = BUILD_FULLNAME;
 const char g_build_version[]  = BUILD_VERSION;
+const char g_build_variant[]  = BUILD_VARIANT;
 const char g_shader_cache_version[] = SHADER_CACHE_VERSION;
 
 } // namespace

@@ -1,6 +1,6 @@
 // Copyright 2023-2026 Citra Emulator Project / Azahar Emulator Project
-// Licensed under GPLv2 or any later version
-// Refer to the license.txt file included.
+// Licensed under GPLv3 or any later version
+// Refer to the LICENSE.txt file included.
 
 #include <boost/container/static_vector.hpp>
 
@@ -67,11 +67,13 @@ constexpr std::array<vk::DescriptorSetLayoutBinding, 6> BUFFER_BINDINGS = {{
 }};
 
 template <u32 NumTex0>
-constexpr std::array<vk::DescriptorSetLayoutBinding, 3> TEXTURE_BINDINGS = {{
+constexpr std::array<vk::DescriptorSetLayoutBinding, 4> TEXTURE_BINDINGS = {{
     {0, vk::DescriptorType::eCombinedImageSampler, NumTex0,
      vk::ShaderStageFlagBits::eFragment},                                                  // tex0
     {1, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment}, // tex1
     {2, vk::DescriptorType::eCombinedImageSampler, 1, vk::ShaderStageFlagBits::eFragment}, // tex2
+    {3, vk::DescriptorType::eCombinedImageSampler, 1,
+     vk::ShaderStageFlagBits::eFragment}, // tex_color
 }};
 
 constexpr std::array<vk::DescriptorSetLayoutBinding, 2> UTILITY_BINDINGS = {{
@@ -152,13 +154,17 @@ PipelineCache::~PipelineCache() {
 
 void PipelineCache::LoadCache(const std::atomic_bool& stop_loading,
                               const VideoCore::DiskResourceLoadCallback& callback) {
+    const bool flag_set = SetCacheLoadFlag(GetProgramID());
     LoadDriverPipelineDiskCache(stop_loading, callback);
     LoadDiskCache(stop_loading, callback);
+    if (flag_set) {
+        QueueClearCacheLoadFlag(GetProgramID());
+    }
 }
 
 void PipelineCache::SwitchCache(u64 title_id, const std::atomic_bool& stop_loading,
                                 const VideoCore::DiskResourceLoadCallback& callback) {
-    if (GetProgramID() == title_id) {
+    if (curr_disk_cache && GetProgramID() == title_id) {
         LOG_DEBUG(Render_Vulkan,
                   "Skipping pipeline cache switch - already using cache for title_id={:016X}",
                   title_id);
@@ -178,13 +184,50 @@ void PipelineCache::SwitchCache(u64 title_id, const std::atomic_bool& stop_loadi
 
     LOG_INFO(Render_Vulkan, "Switching pipeline cache to title_id={:016X}", title_id);
 
-    // Save current driver cache, update program ID and load the new driver cache
-    SaveDriverPipelineDiskCache();
+    const bool flag_set = SetCacheLoadFlag(title_id);
+
+    // Save current driver cache, if one was loaded, update program ID and load the new driver cache
+    if (curr_disk_cache) {
+        SaveDriverPipelineDiskCache();
+    }
     SetProgramID(title_id);
     LoadDriverPipelineDiskCache(stop_loading, nullptr);
 
     // Switch the disk shader cache after driver cache is switched
     SwitchDiskCache(title_id, stop_loading, callback);
+    if (flag_set) {
+        QueueClearCacheLoadFlag(title_id);
+    }
+}
+
+bool PipelineCache::LoadCacheCrashed(u64 title_id) const {
+    return Settings::values.use_disk_shader_cache && !load_flag_titles.contains(title_id) &&
+           FileUtil::Exists(GetLoadFlagPath(title_id));
+}
+
+bool PipelineCache::SetCacheLoadFlag(u64 title_id) {
+    // Buggy drivers can crash while building the cached pipelines, and the crash would then repeat
+    // on every load. The flag lets the next load detect it and warn the user.
+    if (!Settings::values.use_disk_shader_cache || !EnsureDirectories()) {
+        return false;
+    }
+    load_flag_titles.insert(title_id);
+    if (!FileUtil::CreateEmptyFile(GetLoadFlagPath(title_id))) {
+        LOG_ERROR(Render_Vulkan, "Failed to create the load flag of title_id={:016X}", title_id);
+        return false;
+    }
+    return true;
+}
+
+void PipelineCache::QueueClearCacheLoadFlag(u64 title_id) {
+    pipeline_workers.QueueWork([path = GetLoadFlagPath(title_id), disk_cache = curr_disk_cache] {
+        disk_cache->WaitLoadCachedPipelines();
+        FileUtil::Delete(path);
+    });
+}
+
+std::string PipelineCache::GetLoadFlagPath(u64 title_id) const {
+    return fmt::format("{}{:016X}-loading.flag", GetPipelineCacheDir(), title_id);
 }
 
 void PipelineCache::LoadDriverPipelineDiskCache(
@@ -383,7 +426,26 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
                       current_rasterization = current_info.state.rasterization,
                       current_depth_stencil = current_info.state.depth_stencil,
                       rasterization = info.state.rasterization,
-                      depth_stencil = info.state.depth_stencil](vk::CommandBuffer cmdbuf) {
+                      depth_stencil = info.state.depth_stencil,
+                      current_vertex_layout = current_info.state.vertex_layout,
+                      vertex_layout = info.state.vertex_layout,
+                      current_blending = current_info.state.blending,
+                      blending = info.state.blending,
+                      current_write_mask = current_info.GetFinalColorWriteMask(instance),
+                      write_mask =
+                          info.GetFinalColorWriteMask(instance)](vk::CommandBuffer cmdbuf) {
+        if (pipeline_dirty) {
+            if (!pipeline->IsDone()) {
+                pipeline->WaitDone();
+            }
+            cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline->Handle());
+        }
+
+        // ARM drivers before r44p1 do not apply some dynamic states after a pipeline change
+        // (Arm erratum 3809538), so set those again after binding a new pipeline
+        const bool reset_lost_state =
+            is_dirty || (pipeline_dirty && instance.LosesDynamicStateOnPipelineChange());
+
         if (dynamic.viewport != current_dynamic.viewport || is_dirty) {
             const vk::Viewport vk_viewport = {
                 .x = static_cast<f32>(dynamic.viewport.left),
@@ -415,7 +477,7 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
                                          dynamic.stencil_compare_mask);
         }
 
-        if (dynamic.stencil_write_mask != current_dynamic.stencil_write_mask || is_dirty) {
+        if (dynamic.stencil_write_mask != current_dynamic.stencil_write_mask || reset_lost_state) {
             cmdbuf.setStencilWriteMask(vk::StencilFaceFlagBits::eFrontAndBack,
                                        dynamic.stencil_write_mask);
         }
@@ -434,24 +496,24 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
             const bool needs_flip =
                 rasterization.flip_viewport != current_rasterization.flip_viewport;
             if (rasterization.cull_mode != current_rasterization.cull_mode || needs_flip ||
-                is_dirty) {
+                reset_lost_state) {
                 cmdbuf.setCullModeEXT(
                     PicaToVK::CullMode(rasterization.cull_mode, rasterization.flip_viewport));
                 cmdbuf.setFrontFaceEXT(PicaToVK::FrontFace(rasterization.cull_mode));
             }
 
             if (depth_stencil.depth_compare_op != current_depth_stencil.depth_compare_op ||
-                is_dirty) {
+                reset_lost_state) {
                 cmdbuf.setDepthCompareOpEXT(PicaToVK::CompareFunc(depth_stencil.depth_compare_op));
             }
 
             if (depth_stencil.depth_test_enable != current_depth_stencil.depth_test_enable ||
-                is_dirty) {
+                reset_lost_state) {
                 cmdbuf.setDepthTestEnableEXT(depth_stencil.depth_test_enable);
             }
 
             if (depth_stencil.depth_write_enable != current_depth_stencil.depth_write_enable ||
-                is_dirty) {
+                reset_lost_state) {
                 cmdbuf.setDepthWriteEnableEXT(depth_stencil.depth_write_enable);
             }
 
@@ -460,7 +522,7 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
             }
 
             if (depth_stencil.stencil_test_enable != current_depth_stencil.stencil_test_enable ||
-                is_dirty) {
+                reset_lost_state) {
                 cmdbuf.setStencilTestEnableEXT(depth_stencil.stencil_test_enable);
             }
 
@@ -469,7 +531,7 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
                 depth_stencil.stencil_depth_fail_op !=
                     current_depth_stencil.stencil_depth_fail_op ||
                 depth_stencil.stencil_compare_op != current_depth_stencil.stencil_compare_op ||
-                is_dirty) {
+                reset_lost_state) {
                 cmdbuf.setStencilOpEXT(vk::StencilFaceFlagBits::eFrontAndBack,
                                        PicaToVK::StencilOp(depth_stencil.stencil_fail_op),
                                        PicaToVK::StencilOp(depth_stencil.stencil_pass_op),
@@ -478,11 +540,22 @@ bool PipelineCache::BindPipeline(PipelineInfo& info, bool wait_built) {
             }
         }
 
-        if (pipeline_dirty) {
-            if (!pipeline->IsDone()) {
-                pipeline->WaitDone();
-            }
-            cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline->Handle());
+        if (instance.IsVertexInputDynamicStateSupported() &&
+            (std::memcmp(&vertex_layout, &current_vertex_layout, sizeof(VertexLayout)) != 0 ||
+             is_dirty)) {
+            const VertexInputState vertex_input = MakeVertexInputState(instance, vertex_layout);
+            cmdbuf.setVertexInputEXT(vertex_input.binding_count, vertex_input.bindings.data(),
+                                     vertex_input.attribute_count, vertex_input.attributes.data());
+        }
+
+        if (instance.IsDynamicBlendEquationSupported() &&
+            (blending.value != current_blending.value || is_dirty)) {
+            cmdbuf.setColorBlendEquationEXT(0, MakeBlendEquation(blending));
+        }
+
+        if (instance.IsDynamicColorWriteMaskSupported() &&
+            (write_mask != current_write_mask || is_dirty)) {
+            cmdbuf.setColorWriteMaskEXT(0, static_cast<vk::ColorComponentFlags>(write_mask));
         }
 
         cmdbuf.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *pipeline_layout, 0,
@@ -538,8 +611,9 @@ bool PipelineCache::UseProgrammableVertexShader(const Pica::RegsInternal& regs,
     auto res = curr_disk_cache->UseProgrammableVertexShader(regs, setup, layout);
 
     if (res.has_value()) {
-        current_shaders[ProgramType::VS] = (*res).second;
+        current_shaders[ProgramType::VS] = (*res).second.shader;
         shader_hashes[ProgramType::VS] = (*res).first;
+        vertex_program_id = (*res).second.program_id;
         return true;
     }
 
@@ -549,6 +623,7 @@ bool PipelineCache::UseProgrammableVertexShader(const Pica::RegsInternal& regs,
 void PipelineCache::UseTrivialVertexShader() {
     current_shaders[ProgramType::VS] = &trivial_vertex_shader;
     shader_hashes[ProgramType::VS] = 0;
+    vertex_program_id = 0;
 }
 
 bool PipelineCache::UseFixedGeometryShader(const Pica::RegsInternal& regs) {
@@ -578,6 +653,14 @@ void PipelineCache::UseFragmentShader(const Pica::RegsInternal& regs,
         current_shaders[ProgramType::FS] = (*res).second;
         shader_hashes[ProgramType::FS] = (*res).first;
     }
+}
+
+void PipelineCache::QueryBlendEmulation(const Pica::RegsInternal& regs, bool& rgb_emulation,
+                                        bool& alpha_emulation) const {
+    Pica::Shader::FramebufferConfig framebuffer_config{regs};
+    framebuffer_config.ApplyProfile(profile);
+    rgb_emulation = framebuffer_config.requested_rgb_blend.RequiresMinMaxEmulation();
+    alpha_emulation = framebuffer_config.requested_alpha_blend.RequiresMinMaxEmulation();
 }
 
 bool PipelineCache::IsCacheValid(std::span<const u8> data) const {
